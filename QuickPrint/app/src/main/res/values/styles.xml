@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark, premium look. Built-in widgets (switches, fields, dialogs) pick up these colours. -->
+    <style name="Theme.QuickPrint" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorPrimary">#0A0A10</item>
+        <item name="android:colorPrimaryDark">#0A0A10</item>
+        <item name="android:colorAccent">#A78BFA</item>
+        <item name="android:colorControlNormal">#6E6C8C</item>
+        <item name="android:colorControlActivated">#A78BFA</item>
+        <item name="android:textColorPrimary">#F4F3FF</item>
+        <item name="android:textColorSecondary">#A5A3C2</item>
+        <item name="android:textColorHint">#6E6C8C</item>
+        <item name="android:windowBackground">@color/qp_bg</item>
+        <item name="android:statusBarColor">#0A0A10</item>
+        <item name="android:navigationBarColor">#0A0A10</item>
+        <item name="android:alertDialogTheme">@style/Theme.QuickPrint.Dialog</item>
+    </style>
+
+    <style name="Theme.QuickPrint.Dialog" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">#C4B5FD</item>
+        <item name="android:windowBackground">@drawable/dialog_bg</item>
+        <item name="android:textColorPrimary">#F4F3FF</item>
+        <item name="android:textColorSecondary">#C9C7E0</item>
+    </style>
+</resources>

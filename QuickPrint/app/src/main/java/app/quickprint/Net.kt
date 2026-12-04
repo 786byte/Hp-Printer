@@ -68,13 +68,19 @@ object Net {
     }
 
     /** Fast "is something listening on the printer port" check, over the right network. */
-    fun reachable(ctx: Context, ip: String, port: Int = 631, timeout: Int = 1500): Boolean = try {
-        val net = forIp(ctx, ip)
-        val s = net?.socketFactory?.createSocket() ?: Socket()
-        s.use { it.connect(InetSocketAddress(ip, port), timeout) }
-        true
-    } catch (e: Exception) {
-        false
+    fun reachable(ctx: Context, ip: String, port: Int = 631, timeout: Int = 3000, tries: Int = 2): Boolean {
+        repeat(tries) { attempt ->
+            try {
+                val net = forIp(ctx, ip)
+                val s = net?.socketFactory?.createSocket() ?: Socket()
+                s.use { it.connect(InetSocketAddress(ip, port), timeout) }
+                return true
+            } catch (e: Exception) {
+                // A sleeping printer often ignores the first knock; give it a moment and try again.
+                if (attempt < tries - 1) Thread.sleep(800)
+            }
+        }
+        return false
     }
 
     /** Which kind of network reaches [ip], for showing the user. */

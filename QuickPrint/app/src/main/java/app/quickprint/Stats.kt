@@ -29,7 +29,7 @@ object Stats {
         val s = p(c)
         val col = s.getInt("c_$suffix", 0)
         val bw = s.getInt("b_$suffix", 0)
-        return "$title:  $col colour  ·  $bw B/W  ·  ${col + bw} total"
+        return "$title   ${col + bw} pages   ·   🎨 $col   ⚫ $bw"
     }
 
     fun text(c: Context): String {
@@ -37,7 +37,7 @@ object Stats {
         return line(c, "Today", day()) + "\n" +
             line(c, "This month", month()) + "\n" +
             line(c, "All time", "all") + "\n" +
-            "Print jobs: " + s.getInt("jobs", 0)
+            "Jobs   " + s.getInt("jobs", 0)
     }
 
     fun reset(c: Context) {

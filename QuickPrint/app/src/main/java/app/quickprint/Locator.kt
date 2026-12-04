@@ -39,11 +39,11 @@ object Locator {
      * the Wi-Fi Direct address, and finally a Wi-Fi search. Null if it can't be found. Blocking.
      */
     fun find(ctx: Context, current: String, savedName: String, progress: (String) -> Unit = {}): String? {
-        if (current.isNotBlank() && Net.reachable(ctx, current, timeout = 2500)) return current
+        if (current.isNotBlank() && Net.reachable(ctx, current, timeout = 4000, tries = 3)) return current
         val candidates = (known(ctx) + WIFI_DIRECT_IP).filter { it != current }.distinct()
         for (c in candidates) {
             progress("Looking for the printer at $c…")
-            if (Net.reachable(ctx, c) && isOurs(ctx, c)) return c
+            if (Net.reachable(ctx, c, tries = 1) && isOurs(ctx, c)) return c
         }
         progress("Searching Wi-Fi for the printer…")
         val found = search(ctx, 6000)

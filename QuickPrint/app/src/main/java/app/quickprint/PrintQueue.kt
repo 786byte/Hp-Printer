@@ -6,12 +6,12 @@ import android.os.Handler
 import android.os.Looper
 
 enum class QState(val badge: String, val color: Int) {
-    WAITING("Waiting", 0xFF667085.toInt()),
-    WORKING("Printing", 0xFF0B6BCB.toInt()),
-    DONE("Done ✓", 0xFF1E8E3E.toInt()),
-    FAILED("Failed ✗", 0xFFD93025.toInt()),
-    UNCLEAR("Did it print?", 0xFFE37400.toInt()),
-    SKIPPED("Skipped", 0xFF99A0AA.toInt()),
+    WAITING("Waiting", 0xFFA5A3C2.toInt()),
+    WORKING("Printing", 0xFFA78BFA.toInt()),
+    DONE("Done ✓", 0xFF34D399.toInt()),
+    FAILED("Failed ✗", 0xFFF87171.toInt()),
+    UNCLEAR("Did it print?", 0xFFFBBF24.toInt()),
+    SKIPPED("Skipped", 0xFF6E6C8C.toInt()),
 }
 
 class QItem(

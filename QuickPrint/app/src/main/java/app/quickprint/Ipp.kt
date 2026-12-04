@@ -152,7 +152,8 @@ object Ipp {
     /** For read-only requests: tries the usual printer paths until one answers. */
     private fun query(ip: String, net: Network?, build: (W, String) -> Unit): Resp {
         val cached = pathCache[ip]
-        val paths = if (cached != null) listOf(cached) + PATHS.filter { it != cached } else PATHS
+        // Known path: retry it once (read-only, safe) instead of slowly trying every other path.
+        val paths = if (cached != null) listOf(cached, cached) else PATHS
         var last: Exception? = null
         for (p in paths) {
             try {
@@ -167,6 +168,7 @@ object Ipp {
                 return r
             } catch (e: Exception) {
                 last = e
+                if (cached != null) Thread.sleep(1000)
             }
         }
         throw last ?: IppException("No response from printer")

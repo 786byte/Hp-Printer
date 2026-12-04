@@ -48,6 +48,11 @@ object DirectPrint {
     fun run(
         ctx: Context, ip: String, uris: List<Uri>, o: Opts, copies: Int, quality: Int,
         detected: Paper?, jobName: String, progress: (String) -> Unit, onPrinted: (Int) -> Unit = {}
+    ): Outcome = KeepAwake.during(ctx) { runAwake(ctx, ip, uris, o, copies, quality, detected, jobName, progress, onPrinted) }
+
+    private fun runAwake(
+        ctx: Context, ip: String, uris: List<Uri>, o: Opts, copies: Int, quality: Int,
+        detected: Paper?, jobName: String, progress: (String) -> Unit, onPrinted: (Int) -> Unit
     ): Outcome {
         var prep: Prepared? = null
         var file: File? = null
@@ -159,9 +164,11 @@ object DirectPrint {
                 null
             }
             if (st == null) {
-                if (fails >= 20) return Outcome.Unclear("The printer stopped answering while printing (Wi-Fi dropped?).",
+                // Up to about two minutes of silence is normal for a busy or waking printer on a weak Wi-Fi.
+                if (fails >= 40) return Outcome.Unclear("The printer stopped answering while printing (Wi-Fi dropped?).",
                     confirmed(), sent, inked, color, total)
-                progress("Checking the printer…" + (confirmed()?.let { " ($it of $sent done)" } ?: ""))
+                progress("Reconnecting to the printer…" + (confirmed()?.let { " ($it of $sent done)" } ?: ""))
+                if (fails % 8 == 0) Thread.sleep(2000)
                 continue
             }
             if (st.done > done) {

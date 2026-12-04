@@ -26,7 +26,6 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.text.InputType
 import android.view.Gravity
@@ -34,7 +33,12 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.Button
-import android.widget.CheckBox
+import android.widget.CompoundButton
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.Switch
+import android.view.WindowManager
+import android.graphics.Typeface
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -80,10 +84,10 @@ class MainActivity : Activity(), PrintQueue.Listener {
     private lateinit var zoomEt: EditText
     private lateinit var marginEt: EditText
     private lateinit var qualSp: Spinner
-    private lateinit var grayCb: CheckBox
-    private lateinit var fillCb: CheckBox
-    private lateinit var trimCb: CheckBox
-    private lateinit var borderCb: CheckBox
+    private lateinit var grayCb: CompoundButton
+    private lateinit var fillCb: CompoundButton
+    private lateinit var trimCb: CompoundButton
+    private lateinit var borderCb: CompoundButton
     private lateinit var printBtn: Button
     private lateinit var statusTv: TextView
     private lateinit var statsTv: TextView
@@ -91,9 +95,10 @@ class MainActivity : Activity(), PrintQueue.Listener {
     private lateinit var scanDpiSp: Spinner
     private lateinit var scanBtn: Button
     private lateinit var scanInfo: TextView
-    private lateinit var turnCb: CheckBox
+    private lateinit var turnCb: CompoundButton
     private lateinit var queueSummary: TextView
-    private lateinit var queueBar: ProgressBar
+    private lateinit var queueBar: Bar
+    private lateinit var connTv: TextView
     private lateinit var queueList: LinearLayout
     private lateinit var queueStartBtn: Button
     private var decisionDlg: AlertDialog? = null
@@ -142,8 +147,28 @@ class MainActivity : Activity(), PrintQueue.Listener {
         handleIntent(intent)
     }
 
+    /** Quietly re-checks the printer while the app is open, so a brief Wi-Fi hiccup heals by itself. */
+    private val autoRefresh = object : Runnable {
+        override fun run() {
+            if (!jobRunning && !PrintQueue.running) refreshInk()
+            ui.postDelayed(this, 20_000)
+        }
+    }
+
+    override fun onPause() {
+        ui.removeCallbacks(autoRefresh)
+        super.onPause()
+    }
+
+    private fun keepScreen(on: Boolean) {
+        if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
     override fun onResume() {
         super.onResume()
+        ui.removeCallbacks(autoRefresh)
+        ui.postDelayed(autoRefresh, 20_000)
         PrintQueue.listener = this
         renderQueue()
         PrintQueue.waitingFor?.let { showDecision(it) }
@@ -178,30 +203,30 @@ class MainActivity : Activity(), PrintQueue.Listener {
         if (isFinishing || isDestroyed) null else try { show() } catch (e: Exception) { null }
     private fun toast(m: String) = Toast.makeText(this, m, Toast.LENGTH_LONG).show()
     private fun stamp() = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-    private val grey = Color.parseColor("#667085")
+    private val grey = T.sub
+    private val medium: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    private val bold: Typeface = Typeface.create("sans-serif", Typeface.BOLD)
 
-    private fun label(text: String, size: Float = 14f, color: Int = Color.parseColor("#14171C")): TextView {
+    private fun label(text: String, size: Float = 14f, color: Int = T.text): TextView {
         val t = TextView(this)
         t.text = text
         t.textSize = size
         t.setTextColor(color)
+        t.setLineSpacing(0f, 1.15f)
         return t
     }
 
-    private fun card(title: String): LinearLayout {
+    private fun card(title: String, emoji: String = ""): LinearLayout {
         val c = LinearLayout(this)
         c.orientation = LinearLayout.VERTICAL
-        val bgd = GradientDrawable()
-        bgd.setColor(Color.WHITE)
-        bgd.cornerRadius = dp(14).toFloat()
-        bgd.setStroke(dp(1), Color.parseColor("#E3E6EA"))
-        c.background = bgd
-        c.setPadding(dp(14), dp(12), dp(14), dp(14))
+        c.background = T.rounded(T.card, dp(26).toFloat(), dp(1), T.cardStroke)
+        c.setPadding(dp(18), dp(16), dp(18), dp(18))
         val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        lp.bottomMargin = dp(12)
+        lp.bottomMargin = dp(14)
         c.layoutParams = lp
-        val h = label(title.uppercase(), 12f, grey)
-        h.setPadding(0, 0, 0, dp(8))
+        val h = label(if (emoji.isEmpty()) title else "$emoji  $title", 17f)
+        h.typeface = bold
+        h.setPadding(0, 0, 0, dp(10))
         c.addView(h)
         root.addView(c)
         return c
@@ -211,25 +236,73 @@ class MainActivity : Activity(), PrintQueue.Listener {
         val b = Button(this)
         b.text = text
         b.isAllCaps = false
+        b.typeface = medium
+        b.stateListAnimator = null
+        b.elevation = 0f
+        b.setTextColor(T.text)
         if (primary) {
-            b.setBackgroundColor(Color.parseColor("#0B6BCB"))
-            b.setTextColor(Color.WHITE)
+            val r = dp(28).toFloat()
+            b.background = T.ripple(T.gradient(r), r)
+            b.textSize = 16f
+            b.minHeight = dp(54)
+            b.setTypeface(bold)
+        } else {
+            val r = dp(18).toFloat()
+            b.background = T.ripple(T.rounded(T.field, r, dp(1), T.fieldStroke), r)
+            b.textSize = 14f
+            b.minHeight = dp(46)
         }
+        b.minimumHeight = b.minHeight
+        b.setPadding(dp(14), 0, dp(14), 0)
         b.setOnClickListener { onClick() }
+        return b
+    }
+
+    /** Small pill used for presets. */
+    private fun chip(text: String, onClick: () -> Unit): Button {
+        val b = button(text) { onClick() }
+        val r = dp(20).toFloat()
+        b.background = T.ripple(T.rounded(Color.parseColor("#221B3A"), r, dp(1), Color.parseColor("#3B2F66")), r)
+        b.setTextColor(Color.parseColor("#DDD6FE"))
+        b.textSize = 13f
+        b.minHeight = dp(40)
+        b.minimumHeight = dp(40)
         return b
     }
 
     private fun row(vararg views: View): LinearLayout {
         val r = LinearLayout(this)
         r.orientation = LinearLayout.HORIZONTAL
-        for (v in views) r.addView(v, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        r.setPadding(0, dp(4), 0, dp(4))
+        for ((i, v) in views.withIndex()) {
+            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            if (i > 0) lp.leftMargin = dp(8)
+            r.addView(v, lp)
+        }
         return r
+    }
+
+    private fun spaced(v: View, top: Int = 10): View {
+        v.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            .apply { topMargin = dp(top) }
+        return v
+    }
+
+    private fun field(e: EditText): EditText {
+        e.background = T.rounded(T.field, dp(16).toFloat(), dp(1), T.fieldStroke)
+        e.setPadding(dp(14), dp(12), dp(14), dp(12))
+        e.setTextColor(T.text)
+        e.setHintTextColor(T.faint)
+        e.textSize = 15f
+        return e
     }
 
     private fun spinner(items: List<String>, sel: Int = 0): Spinner {
         val s = Spinner(this)
         s.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, items)
         s.setSelection(sel)
+        s.background = null
+        s.setPopupBackgroundDrawable(T.rounded(Color.parseColor("#1A1A2C"), dp(16).toFloat(), dp(1), T.fieldStroke))
         return s
     }
 
@@ -238,45 +311,96 @@ class MainActivity : Activity(), PrintQueue.Listener {
         e.hint = hint
         e.setText(value)
         e.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-        e.textSize = 15f
-        return e
+        return field(e)
     }
 
+    private fun switch(text: String): CompoundButton {
+        val sw = Switch(this)
+        sw.text = text
+        sw.textSize = 15f
+        sw.setTextColor(T.text)
+        sw.setPadding(0, dp(10), 0, dp(10))
+        sw.thumbTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(Color.WHITE, Color.parseColor("#C9C7E0")))
+        sw.trackTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(T.violet, T.fieldStroke))
+        return sw
+    }
+
+    /** A caption above a field. Spinners get a rounded box with a chevron. */
     private fun labeled(text: String, v: View): LinearLayout {
         val l = LinearLayout(this)
         l.orientation = LinearLayout.VERTICAL
-        l.setPadding(0, dp(4), dp(6), dp(2))
-        l.addView(label(text, 12f, grey))
-        l.addView(v)
+        l.setPadding(0, dp(6), 0, dp(2))
+        val cap = label(text, 12f, T.faint)
+        cap.setPadding(dp(4), 0, 0, dp(4))
+        l.addView(cap)
+        if (v is Spinner) {
+            val box = FrameLayout(this)
+            box.background = T.rounded(T.field, dp(16).toFloat(), dp(1), T.fieldStroke)
+            box.setPadding(dp(6), dp(2), dp(30), dp(2))
+            box.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)))
+            val chev = label("⌄", 18f, T.accent)
+            box.addView(chev, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = -dp(20) })
+            l.addView(box)
+        } else {
+            l.addView(v)
+        }
         return l
     }
 
+    private fun note(text: String) = label(text, 12.5f, T.faint).also { it.setPadding(dp(2), dp(8), dp(2), 0) }
+
     private fun space() = View(this)
+
+    /** good / warn / bad dot + text, shown under the title. */
+    private fun setConn(kind: Int, text: String) {
+        if (!::connTv.isInitialized) return
+        val c = when (kind) { 0 -> T.good; 1 -> T.warn; else -> T.bad }
+        connTv.text = "●  $text"
+        connTv.setTextColor(c)
+        connTv.background = T.rounded(Color.argb(38, Color.red(c), Color.green(c), Color.blue(c)), dp(20).toFloat())
+    }
 
     // ---------------------------------------------------------------- UI
 
     private fun buildUi() {
+        window.statusBarColor = T.bg
+        window.navigationBarColor = T.bg
         val sv = ScrollView(this)
-        sv.setBackgroundColor(Color.parseColor("#F4F5F7"))
+        sv.setBackgroundColor(T.bg)
+        sv.isVerticalScrollBarEnabled = false
         root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
-        root.setPadding(dp(14), dp(18), dp(14), dp(24))
+        root.setPadding(dp(16), dp(22), dp(16), dp(36))
         sv.addView(root)
         setContentView(sv)
 
-        val head = label("Quick Print", 22f)
-        head.setPadding(dp(2), 0, 0, dp(2))
+        // Hero
+        val head = label("Quick Print", 34f)
+        head.typeface = Typeface.create("sans-serif-black", Typeface.NORMAL)
+        head.letterSpacing = -0.02f
+        T.gradientText(head)
         root.addView(head)
-        statusTv = label("", 14f, Color.parseColor("#0B6BCB"))
-        statusTv.setPadding(dp(2), 0, 0, dp(10))
+        val tagline = label("print anything · no ads · no login", 13f, T.faint)
+        tagline.letterSpacing = 0.04f
+        root.addView(tagline)
+        connTv = label("", 12.5f)
+        connTv.typeface = medium
+        connTv.setPadding(dp(12), dp(6), dp(14), dp(6))
+        root.addView(connTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            .apply { topMargin = dp(12) })
+        setConn(1, if (ip.isEmpty()) "No printer yet" else "Connecting…")
+        statusTv = label("", 14f, Color.parseColor("#DDD6FE"))
+        statusTv.setPadding(dp(4), dp(10), dp(4), dp(14))
         root.addView(statusTv)
 
         // Unfinished print (shown only when there is one)
-        resumeCard = card("Unfinished print")
-        resumeTv = label("", 14f)
+        resumeCard = card("Unfinished print", "⏸️")
+        resumeCard.background = T.rounded(Color.parseColor("#1D1530"), dp(26).toFloat(), dp(1), Color.parseColor("#5B3FB0"))
+        resumeTv = label("", 14f, T.sub)
         resumeCard.addView(resumeTv)
         resumeBtn = button("Resume", true) { resumeSaved(false) }
-        resumeCard.addView(resumeBtn)
+        resumeCard.addView(spaced(resumeBtn, 12))
         resumeCard.addView(row(
             button("Start over") { resumeSaved(true) },
             button("Discard") {
@@ -290,35 +414,56 @@ class MainActivity : Activity(), PrintQueue.Listener {
         resumeCard.visibility = View.GONE
 
         // Printer + ink
-        val pc = card("Printer & ink")
-        printerTv = label("No printer selected", 15f)
+        val pc = card("Printer", "🖨️")
+        printerTv = label("No printer selected", 15f, T.sub)
         pc.addView(printerTv)
-        pc.addView(row(
-            button("Find printer") { findPrinter() },
-            button("Enter IP") { enterIp() },
-            button("Refresh") { refreshInk() }
-        ))
-        pc.addView(button("Printer's own Wi-Fi (Wi-Fi Direct)…") { printerWifi() })
-        inkNote = label("", 13f, grey)
+        inkNote = label("", 13f, T.faint)
+        inkNote.setPadding(0, dp(4), 0, dp(6))
         pc.addView(inkNote)
         inkBox = LinearLayout(this)
         inkBox.orientation = LinearLayout.VERTICAL
         pc.addView(inkBox)
+        pc.addView(spaced(row(
+            button("Find") { findPrinter() },
+            button("Enter IP") { enterIp() },
+            button("Refresh") { refreshInk() }
+        ), 10))
+        pc.addView(button("📶  Printer's own Wi-Fi (Direct)") { printerWifi() })
 
         // Print
-        val cc = card("Print")
-        cc.addView(button("Choose PDF / photos") { pickFiles() })
-        filesTv = label("Nothing chosen. You can also share a file to Quick Print from any app.", 13f, grey)
+        val cc = card("Print", "✨")
+        cc.addView(button("📄  Choose PDF or photos", true) { pickFiles() })
+        filesTv = label("Nothing chosen yet — or share a file to Quick Print from any app.", 13f, T.faint)
+        filesTv.setPadding(dp(2), dp(10), dp(2), dp(4))
         cc.addView(filesTv)
-        rangeEt = EditText(this)
-        rangeEt.hint = "PDF pages to use, e.g. 1-3,5 (blank = all)"
+
+        val presets = LinearLayout(this)
+        presets.orientation = LinearLayout.HORIZONTAL
+        listOf<Pair<String, () -> Unit>>(
+            "📄 Document" to { preset() },
+            "🌱 Save paper" to { preset(nup = 1, qual = 0, gray = true) },
+            "🧾 Slides" to { preset(nup = 2, gray = true, border = true) },
+            "🔍 Zoom small PDF" to { preset(trim = true) },
+            "📸 Photo 4×6" to { preset(paper = papers.indexOf(Paper.P46), qual = 2, fill = true, margin = "0") },
+            "🔁 Double-sided" to { preset(mode = 3) },
+        ).forEach { (t, f) ->
+            presets.addView(chip(t, f), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { rightMargin = dp(8) })
+        }
+        val hs = HorizontalScrollView(this)
+        hs.isHorizontalScrollBarEnabled = false
+        hs.addView(presets)
+        cc.addView(hs, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            .apply { topMargin = dp(6); bottomMargin = dp(6) })
+
+        rangeEt = field(EditText(this))
+        rangeEt.hint = "Pages, e.g. 1-3, 5 (blank = all)"
         rangeEt.inputType = InputType.TYPE_CLASS_TEXT
-        rangeEt.textSize = 14f
-        cc.addView(rangeEt)
+        cc.addView(labeled("Page range", rangeEt))
 
         modeSp = spinner(listOf("All pages", "Odd pages only", "Even pages only", "Double-sided (guided)"))
         evenSp = spinner(listOf("Reversed (usual)", "Normal order"))
-        flipSp = spinner(listOf("Long edge (like a book)", "Short edge (like a notepad)"))
+        flipSp = spinner(listOf("Long edge (book)", "Short edge (notepad)"))
         nupSp = spinner(listOf("1 per sheet", "2 per sheet", "3 per sheet", "4 per sheet", "6 per sheet", "9 per sheet"))
         paperSp = spinner(papers.map { it.label })
         orientSp = spinner(listOf("Portrait", "Landscape"))
@@ -326,111 +471,101 @@ class MainActivity : Activity(), PrintQueue.Listener {
         marginEt = numberField("8", "8")
         qualSp = spinner(listOf("Draft (fast)", "Normal", "High (sharpest)"), 1)
 
-        cc.addView(row(labeled("Which pages", modeSp), labeled("Even-page order", evenSp)))
-        cc.addView(row(labeled("Flip edge (double-sided)", flipSp), labeled("Pages per sheet", nupSp)))
         cc.addView(row(labeled("Paper", paperSp), labeled("Orientation", orientSp)))
-        cc.addView(row(labeled("Zoom % (100 = fit page)", zoomEt), labeled("Margin (mm)", marginEt)))
-        sendSp = spinner(listOf("Direct to printer (best)", "Android print screen"), prefs.getInt("send", 0))
+        cc.addView(row(labeled("Which pages", modeSp), labeled("Pages per sheet", nupSp)))
+        cc.addView(row(labeled("Zoom %", zoomEt), labeled("Margin (mm)", marginEt)))
+        sendSp = spinner(listOf("Direct (best)", "Android print screen"), prefs.getInt("send", 0))
         copiesEt = numberField("1", "1")
         copiesEt.inputType = InputType.TYPE_CLASS_NUMBER
         cc.addView(row(labeled("Quality", qualSp), labeled("Copies", copiesEt)))
         cc.addView(row(labeled("Send using", sendSp), space()))
 
-        grayCb = CheckBox(this)
-        grayCb.text = "Black & white (saves colour ink)"
-        fillCb = CheckBox(this)
-        fillCb.text = "Fill the sheet (crops edges, good for photos)"
-        trimCb = CheckBox(this)
-        trimCb.text = "Trim white margins (auto-zoom small content)"
-        borderCb = CheckBox(this)
-        borderCb.text = "Draw a border around each page"
+        grayCb = switch("Black & white  ·  saves colour ink")
+        fillCb = switch("Fill the sheet  ·  great for photos")
+        trimCb = switch("Trim white margins  ·  blow up small PDFs")
+        borderCb = switch("Border around each page")
         cc.addView(grayCb)
         cc.addView(fillCb)
         cc.addView(trimCb)
         cc.addView(borderCb)
 
-        cc.addView(label("Presets", 12f, grey))
-        cc.addView(row(
-            button("Document") { preset() },
-            button("Save paper") { preset(nup = 1, qual = 0, gray = true) },
-            button("Slides ×3") { preset(nup = 2, gray = true, border = true) }
-        ))
-        cc.addView(row(
-            button("Zoom small PDF") { preset(trim = true) },
-            button("Photo 4×6") { preset(paper = papers.indexOf(Paper.P46), qual = 2, fill = true, margin = "0") },
-            button("Double-sided") { preset(mode = 3) }
-        ))
-
-        turnCb = CheckBox(this)
-        turnCb.text = "Turn back sides upside down (set this with the test page)"
+        val duplexHead = label("Double-sided", 13f, T.accent)
+        duplexHead.typeface = medium
+        duplexHead.setPadding(dp(2), dp(12), 0, 0)
+        cc.addView(duplexHead)
+        cc.addView(row(labeled("Back order", evenSp), labeled("Flip on", flipSp)))
+        turnCb = switch("Turn backs upside down  ·  set with the test")
         turnCb.isChecked = prefs.getBoolean("turnBacks", false)
         turnCb.setOnCheckedChangeListener { _, v -> prefs.edit().putBoolean("turnBacks", v).apply() }
         cc.addView(turnCb)
-        cc.addView(button("Print a double-sided test (4 pages)") { duplexTest() })
+        cc.addView(button("🧪  Double-sided test (4 pages)") { duplexTest() })
 
-        printBtn = button("Print", true) { doPrint() }
-        val plp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        plp.topMargin = dp(8)
-        cc.addView(printBtn, plp)
-        cc.addView(button("Add to queue (one job per file)") { addToQueue() })
-        cc.addView(label("\"Direct to printer\" sends the job itself over Wi-Fi, so it works with mobile data on " +
-            "and shows real progress. If a job fails, the app asks you before trying again.", 12f, grey))
+        printBtn = button("🖨️  Print", true)  { doPrint() }
+        cc.addView(spaced(printBtn, 16))
+        cc.addView(spaced(button("➕  Add to queue  ·  one job per file") { addToQueue() }, 8))
+        cc.addView(note("Direct sends the job over Wi-Fi itself — works with mobile data on and shows real progress. " +
+            "If a job fails, you choose what happens; nothing retries by itself."))
 
         // Queue
-        val qc = card("Print queue")
-        queueSummary = label("", 14f)
+        val qc = card("Queue", "📚")
+        queueSummary = label("", 14f, T.sub)
         qc.addView(queueSummary)
-        queueBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
-        qc.addView(queueBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(10)))
+        queueBar = Bar(this)
+        qc.addView(queueBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(8)).apply { topMargin = dp(10); bottomMargin = dp(4) })
         queueList = LinearLayout(this)
         queueList.orientation = LinearLayout.VERTICAL
         qc.addView(queueList)
         queueStartBtn = button("Start", true) { toggleQueue() }
-        qc.addView(row(queueStartBtn, button("Clear finished") { PrintQueue.clearFinished() }))
-        qc.addView(label("Jobs print one after another. If one fails or the app can't tell whether it printed, " +
-            "the queue stops and asks you — it never retries by itself.", 12f, grey))
+        qc.addView(spaced(row(queueStartBtn, button("Clear finished") { PrintQueue.clearFinished() }), 8))
+        qc.addView(note("Jobs print one after another. If one fails or might not have printed, the queue pauses and asks you."))
 
-        // History
-        val hc = card("Pages printed from this app")
-        statsTv = label("", 14f)
+        // Counters
+        val hc = card("Pages printed", "📊")
+        statsTv = label("", 14.5f, T.text)
+        statsTv.setLineSpacing(dp(4).toFloat(), 1f)
         hc.addView(statsTv)
-        counterTv = label("", 13f, grey)
-        counterTv.setPadding(0, dp(6), 0, 0)
+        counterTv = label("", 13f, T.faint)
+        counterTv.setPadding(0, dp(8), 0, 0)
         hc.addView(counterTv)
-        hc.addView(button("Reset counters") {
+        hc.addView(spaced(button("Reset counters") {
             AlertDialog.Builder(this)
                 .setTitle("Reset counters?")
                 .setMessage("This clears the page counts shown above.")
                 .setPositiveButton("Reset") { _, _ -> Stats.reset(this); updStats() }
                 .setNegativeButton("Cancel", null)
                 .safeShow()
-        })
-
-        // Backup
-        val bc = card("Backup")
-        bc.addView(label("Your counters and printer settings are backed up to your Google account automatically " +
-            "(Android backup). You can also save a backup file, for example to Google Drive, and restore it later.", 13f, grey))
-        bc.addView(row(
-            button("Save backup file") { exportBackup() },
-            button("Restore") { importBackup() }
-        ))
+        }, 10))
 
         // Scan
-        val sc = card("Scan (flatbed glass)")
+        val sc = card("Scan", "📷")
         scanColorSp = spinner(listOf("Colour", "Black & white"))
         scanDpiSp = spinner(listOf("150 dpi (fast)", "300 dpi", "600 dpi"), 1)
         sc.addView(row(labeled("Mode", scanColorSp), labeled("Resolution", scanDpiSp)))
-        scanBtn = button("Scan a page", true) { doScan() }
-        val slp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        slp.topMargin = dp(8)
-        sc.addView(scanBtn, slp)
-        scanInfo = label("No pages scanned yet.", 13f, grey)
+        scanBtn = button("📷  Scan a page", true) { doScan() }
+        sc.addView(spaced(scanBtn, 12))
+        scanInfo = label("No pages scanned yet.", 13f, T.faint)
+        scanInfo.setPadding(dp(2), dp(10), dp(2), dp(4))
         sc.addView(scanInfo)
         sc.addView(row(
             button("Save PDF") { saveScans(true) },
             button("Save JPGs") { saveScans(false) },
             button("Clear") { scans.clear(); updScanInfo() }
         ))
+
+        // Backup
+        val bc = card("Backup", "☁️")
+        bc.addView(label("Counters and settings back up to your Google account automatically. You can also save a " +
+            "backup file — to Google Drive, for example — and restore it later.", 13f, T.sub))
+        bc.addView(spaced(row(
+            button("Save backup") { exportBackup() },
+            button("Restore") { importBackup() }
+        ), 10))
+
+        val foot = label("made for the HP Smart Tank 580 · v" + (try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "" }),
+            11.5f, T.faint)
+        foot.gravity = Gravity.CENTER
+        foot.setPadding(0, dp(8), 0, 0)
+        root.addView(foot, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
 
     private fun preset(
@@ -509,13 +644,15 @@ class MainActivity : Activity(), PrintQueue.Listener {
     private fun refreshInk() {
         if (ip.isEmpty()) {
             printerTv.text = "No printer selected"
-            inkNote.text = "Tap Find printer."
+            inkNote.text = "Tap Find, or Enter IP (e.g. 192.168.10.158)."
+            setConn(1, "No printer yet")
             inkBox.removeAllViews()
             return
         }
         printerTv.text = (if (printerName.isEmpty()) "Printer" else printerName) + "  ·  " + ip
         if (!refreshing.compareAndSet(false, true)) return
-        inkNote.text = "Checking…"
+        if (inkBox.childCount == 0) inkNote.text = "Checking…"
+        setConn(1, "Checking…")
         bg { try { refreshNow() } finally { refreshing.set(false) } }
     }
 
@@ -525,21 +662,31 @@ class MainActivity : Activity(), PrintQueue.Listener {
         val target = locate { m -> ui.post { inkNote.text = m } }
         if (target == null) {
             ui.post {
-                inkBox.removeAllViews()
+                inkBox.alpha = 0.4f   // keep the last ink levels visible, just dimmed
+                setConn(2, "Offline — retrying every 20 s")
                 inkNote.text = "Can't find the printer. Connect the phone to the home Wi-Fi, or to the printer's own " +
-                    "Wi-Fi (DIRECT-…) with the button above. Mobile data can stay on."
+                    "Wi-Fi (Direct) with the button below. Mobile data can stay on."
             }
             return
         }
         val net = Net.forIp(this, target)
         val st = try { Ipp.status(target, net) } catch (e: Exception) { null }
         if (st == null) {
-            ui.post { inkNote.text = "The printer at $target didn't answer. Is it busy or waking up? Tap Refresh." }
+            ui.post {
+                inkBox.alpha = 0.4f
+                setConn(1, "Printer waking up…")
+                inkNote.text = "The printer at $target didn't answer yet. It may be asleep — checking again shortly."
+            }
             return
         }
         Locator.remember(this, target, st.model)
         val via = Net.describe(this, target)
-        ui.post { if (target == ip) { showStatus(st); inkNote.append("  ·  via $via") } }
+        ui.post {
+            if (target == ip) {
+                showStatus(st)
+                setConn(if (st.stateCode == 5) 1 else 0, (if (st.stateCode == 5) "Needs attention" else "Online") + "  ·  $via")
+            }
+        }
         val u = try { Ledm.usage(target, net) } catch (e: Exception) { null }
         ui.post { showUsage(u) }
     }
@@ -600,35 +747,38 @@ class MainActivity : Activity(), PrintQueue.Listener {
         val reasons = st.reasons.joinToString(", ") { it.replace("-", " ") }
         inkNote.text = st.state + (if (reasons.isNotEmpty()) "  ·  $reasons" else "")
         if (st.model.isNotEmpty() && printerName.isEmpty()) printerTv.text = st.model + "  ·  " + ip
+        inkBox.alpha = 1f
         inkBox.removeAllViews()
         if (st.markers.isEmpty()) {
-            inkBox.addView(label("This printer didn't report ink levels.", 13f, grey))
+            inkBox.addView(label("This printer didn't report ink levels.", 13f, T.faint))
             return
         }
         for (m in st.markers) {
             val head = LinearLayout(this)
             head.orientation = LinearLayout.HORIZONTAL
             head.gravity = Gravity.CENTER_VERTICAL
-            head.setPadding(0, dp(8), 0, dp(2))
-            val dot = View(this)
-            val gd = GradientDrawable()
-            gd.shape = GradientDrawable.OVAL
-            gd.setColor(m.color)
-            gd.setStroke(dp(1), Color.parseColor("#99A0AA"))
-            dot.background = gd
-            head.addView(dot, LinearLayout.LayoutParams(dp(14), dp(14)))
-            val nm = label("  " + m.name, 14f)
+            head.setPadding(0, dp(10), 0, dp(6))
+            val nm = label(m.name, 14f, T.text)
+            nm.typeface = medium
             head.addView(nm, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             val known = m.level in 0..100
-            head.addView(label(if (known) "${m.level}%" else "level unknown", 13f, grey))
+            val low = known && m.level <= 15
+            val pct = label(if (known) "${m.level}%" else "—", 15f, if (low) T.bad else T.text)
+            pct.typeface = bold
+            head.addView(pct)
             inkBox.addView(head)
-            val pb = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
-            pb.max = 100
-            pb.progress = if (known) m.level else 0
-            pb.progressTintList = ColorStateList.valueOf(if (m.color == Color.WHITE) Color.GRAY else m.color)
-            inkBox.addView(pb, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(10)))
+            val bar = Bar(this)
+            val base = if (m.color == Color.WHITE || m.color == Color.GRAY) Color.parseColor("#9CA3AF") else m.color
+            val c = if (Color.red(base) + Color.green(base) + Color.blue(base) < 90) Color.parseColor("#6B7280") else base
+            bar.colors = intArrayOf(c, lighten(c))
+            bar.level = if (known) m.level else 0
+            inkBox.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(12)))
+            if (low) inkBox.addView(label("Running low — top up from the bottle", 12f, T.bad).also { it.setPadding(0, dp(4), 0, 0) })
         }
     }
+
+    private fun lighten(c: Int): Int =
+        Color.rgb((Color.red(c) + 255) / 2, (Color.green(c) + 255) / 2, (Color.blue(c) + 255) / 2)
 
     // ---------------------------------------------------------------- choosing files
 
@@ -869,6 +1019,7 @@ class MainActivity : Activity(), PrintQueue.Listener {
     private fun launch(spec: PrintJobSpec, skip: Int) {
         Resume.begin(this, spec, skip)
         jobRunning = true
+        keepScreen(true)
         updResumeCard()
         val o = spec.opts(skip)
         val tag = tagOf(spec.what) + if (skip > 0) " — from sheet ${skip + 1}" else ""
@@ -878,6 +1029,7 @@ class MainActivity : Activity(), PrintQueue.Listener {
 
     private fun jobEnded() {
         jobRunning = false
+        keepScreen(PrintQueue.running)
         printBtn.isEnabled = true
         updResumeCard()
     }
@@ -1340,8 +1492,7 @@ class MainActivity : Activity(), PrintQueue.Listener {
         val items = PrintQueue.items
         queueSummary.text = PrintQueue.summary()
         val finished = items.count { it.state != QState.WAITING && it.state != QState.WORKING }
-        queueBar.max = maxOf(1, items.size)
-        queueBar.progress = finished
+        queueBar.level = if (items.isEmpty()) 0 else finished * 100 / items.size
         queueBar.visibility = if (items.isEmpty()) View.GONE else View.VISIBLE
         queueStartBtn.text = when {
             PrintQueue.running && PrintQueue.stopAfterCurrent -> "Stopping…"
@@ -1351,27 +1502,31 @@ class MainActivity : Activity(), PrintQueue.Listener {
         }
         queueList.removeAllViews()
         items.forEachIndexed { idx, it -> queueList.addView(queueRow(idx + 1, it)) }
+        keepScreen(jobRunning || PrintQueue.running)
     }
 
     private fun queueRow(n: Int, it: QItem): View {
         val r = LinearLayout(this)
         r.orientation = LinearLayout.HORIZONTAL
         r.gravity = Gravity.CENTER_VERTICAL
-        r.setPadding(0, dp(8), 0, dp(8))
+        r.setPadding(dp(12), dp(12), dp(8), dp(12))
+        r.background = T.rounded(T.field, dp(18).toFloat())
+        r.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            .apply { topMargin = dp(8) }
 
-        val badge = label(it.state.badge, 12f, Color.WHITE)
-        val bd = GradientDrawable()
-        bd.setColor(it.state.color)
-        bd.cornerRadius = dp(10).toFloat()
-        badge.background = bd
-        badge.setPadding(dp(8), dp(3), dp(8), dp(3))
+        val c = it.state.color
+        val badge = label(it.state.badge, 12f, c)
+        badge.typeface = medium
+        badge.background = T.rounded(Color.argb(45, Color.red(c), Color.green(c), Color.blue(c)), dp(12).toFloat())
+        badge.setPadding(dp(8), dp(4), dp(8), dp(4))
         badge.gravity = Gravity.CENTER
-        r.addView(badge, LinearLayout.LayoutParams(dp(92), ViewGroup.LayoutParams.WRAP_CONTENT))
+        r.addView(badge, LinearLayout.LayoutParams(dp(96), ViewGroup.LayoutParams.WRAP_CONTENT))
 
         val col = LinearLayout(this)
         col.orientation = LinearLayout.VERTICAL
         col.setPadding(dp(10), 0, dp(4), 0)
         val title = label("$n. ${it.name}", 14f)
+        title.typeface = medium
         title.maxLines = 2
         col.addView(title)
         val detail = buildString {
@@ -1381,12 +1536,12 @@ class MainActivity : Activity(), PrintQueue.Listener {
             if (it.opts.pages == 1) append(" · odd pages") else if (it.opts.pages == 2) append(" · even pages")
             if (it.msg.isNotEmpty()) append("\n").append(it.msg)
         }
-        col.addView(label(detail, 12f, if (it.state == QState.FAILED) Color.parseColor("#D93025") else grey))
+        col.addView(label(detail, 12f, if (it.state == QState.FAILED) T.bad else T.faint))
         r.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
         when (it.state) {
-            QState.WAITING -> r.addView(button("Remove") { PrintQueue.remove(it) })
-            QState.FAILED, QState.UNCLEAR -> r.addView(button(if (it === PrintQueue.waitingFor) "Answer" else "Retry…") {
+            QState.WAITING -> r.addView(chip("Remove") { PrintQueue.remove(it) })
+            QState.FAILED, QState.UNCLEAR -> r.addView(chip(if (it === PrintQueue.waitingFor) "Answer" else "Retry…") {
                 if (it === PrintQueue.waitingFor) showDecision(it) else confirmRequeue(it)
             })
             else -> Unit
@@ -1459,7 +1614,7 @@ class MainActivity : Activity(), PrintQueue.Listener {
         bg {
             try {
                 val at = locate { m -> ui.post { scanInfo.text = m } } ?: throw Exception("Can't find the printer on this Wi-Fi")
-                val b = Escl.scan(at, Net.forIp(this, at), color, dpi)
+                val b = KeepAwake.during(this) { Escl.scan(at, Net.forIp(this, at), color, dpi) }
                 ui.post {
                     scans.add(b)
                     scanBtn.isEnabled = true

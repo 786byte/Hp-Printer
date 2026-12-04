@@ -8,13 +8,15 @@
     <!-- Joining the printer's own Wi-Fi Direct from the app (WifiNetworkSpecifier). -->
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <!-- Keep Wi-Fi and the CPU awake while a job prints, so the connection does not drop when the screen turns off. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <application
         android:allowBackup="true"
         android:largeHeap="true"
         android:icon="@drawable/ic_launcher"
         android:label="Quick Print"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar"
+        android:theme="@style/Theme.QuickPrint"
         android:usesCleartextTraffic="true">
 
         <activity
